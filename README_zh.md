@@ -1,34 +1,44 @@
 # fetch_paths.cmake
 
+[English](README.md)
+
 ## 介绍
 
-**这是一个轻量级 CMake 工具，专为简化文件/目录路径管理而设计。它能自动检索项目中的文件结构，告别繁琐的手动路径维护。**
+`fetch_paths.cmake` 是一个轻量级 CMake 路径收集工具，
+支持递归搜索、正则筛选和自定义输出路径基准。
 
-**核心功能：**
+**搜索发生在 CMake 配置阶段。** 新增或删除文件或目录后，需要重新运行 CMake 更新结果；
+仅执行构建不会自动发现这些变化。
 
-- 🔍 动态检索文件/目录路径
-- ⚙️ 支持递归搜索和正则过滤
-- 📏 生成相对于指定目录的路径
+## 快速开始
 
-```cmake
-include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/fetch_paths.cmake")
-fetch_paths(output_files OUTPUT_FILTER_LIST ".+\\.(c|cpp|h|hpp|qrc|ui)$")  # 看这里！
-add_executable(qt_pro ${output_files})
+需要 **CMake 3.10 或更高版本**。将 `cmake/fetch_paths.cmake` 复制到项目的 `cmake/` 目录。
+假设项目使用 `src/main.cpp` 作为程序入口：
+
+```text
+my_app/
+  CMakeLists.txt
+  cmake/fetch_paths.cmake
+  src/main.cpp
 ```
 
-**适用场景：**
+在 `CMakeLists.txt` 中写入：
 
-✔ 现代 CMake 项目
+```cmake
+cmake_minimum_required(VERSION 3.10)
+project(my_app LANGUAGES CXX)
 
-✔ 文件结构动态变化的项目
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/fetch_paths.cmake")
 
-✔ 替代笨重的 `file(GLOB)` 或手动路径列表
+fetch_paths(sources WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+add_executable(my_app ${sources})
+```
 
-## 环境要求与接入
+得到的路径是 `src/main.cpp`，基准为当前 `CMakeLists.txt` 所在目录。
+建议将构建目录和第三方目录放在搜索范围之外，或显式排除。
+递归搜索项目根目录时，可能会把 CMake 生成的编译器识别源码等文件也收集进来。
 
-需要 **CMake 3.10 或更高版本**。将 `cmake/fetch_paths.cmake` 复制到项目的 `cmake/` 目录，然后按上方示例使用明确路径引入。
-
-也可以将该目录加入模块搜索路径，再使用**不带** `.cmake` 后缀的模块名：
+也可以将复制后的目录加入模块搜索路径，再使用**不带** `.cmake` 后缀的模块名引入：
 
 ```cmake
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -52,83 +62,160 @@ fetch_paths(<output_var>
 
 ## 参数说明
 
-| 参数名称                                | 描述                                                         |
-| :------------------------------------- | :----------------------------------------------------------- |
-| `output_var`                           | 必选参数，用于存放搜索得到的路径列表（文件或目录）。                |
-| `RELATIVE_PATH <relative_path>`        | 指定输出路径应采用的相对基准。启用后，所有结果都将转换为相对于该路径的形式（默认基准为 `CMAKE_CURRENT_SOURCE_DIR`）。 |
-| `WORKING_DIRECTORY <directory>`        | 设置搜索的起始目录。支持相对路径（相对于 `CMAKE_CURRENT_SOURCE_DIR`），未指定时默认为 `CMAKE_CURRENT_SOURCE_DIR`。 |
-| `OUTPUT_FILTER_LIST <regex> ...`       | 使用**一组正则表达式**筛选输出结果，只有匹配其中至少一个模式的路径才会被保留。默认值针对文件搜索为 `.+\.(c\|cpp\|cc\|cxx\|C)$`，若同时设置 DIRECTORY 则默认为 `.*`。 |
-| `EXCLUDE_FILTER_LIST <regex> ...`      | 定义**一组正则表达式**，用于在 `OUTPUT_FILTER_LIST` 筛选后进一步排除指定路径。 |
-| `EXCLUDE_LIST_VAR <var>`               | 指定一个变量名，用于保存那些未通过（被排除的）路径列表。如果没有配置 `EXCLUDE_FILTER_LIST`，则此变量始终为空。 |
-| `EXCLUDE_LIST_FILTER_LIST <regex> ...` | 对存放在 `EXCLUDE_LIST_VAR` 中的路径进行次级过滤，只有匹配这些正则表达式的路径会被保留。**注意：此过滤只影响排除列表，不改变输出变量（`output_var`）的内容。** |
-| `APPEND`                               | 启用追加模式时，新获取的结果将添加到 `output_var` 已有的列表中；若不使用该选项，则新结果会覆盖原有内容。 |
-| `DISABLE_RECURSION`                    | 使用此选项可禁用递归搜索，仅在指定的工作目录内查找，不遍历子目录。 |
-| `DIRECTORY`                            | 当设置此选项时，指定目标为目录而**非文件**，且默认的**输出过滤规则**会相应调整为 ".*"。 |
-
-## 行为与限制
-
-- **扫描发生在 CMake 配置阶段，不会持续监听文件变化。** 新增或删除文件后，需要重新运行 CMake 更新列表；仅执行构建不会发现这些变化。
-- 正则匹配返回的路径，通常是相对于 `RELATIVE_PATH` 的路径，而不只是文件名。Windows 下基准目录与搜索目录位于不同卷时，返回绝对路径。
-- 新结果按首个匹配的输出正则分组，组间遵循正则顺序，组内保持路径字典序。多个正则重叠不会使同一路径重复出现。`APPEND` 保留已有项和重复项，不重新排序已有内容。
-- 排除列表只包含通过输出筛选、随后又匹配排除规则的路径。每次调用都会覆盖排除列表，`APPEND` 模式也不例外。排除列表的次级筛选同样按正则顺序分组并保留匹配项，不改变主输出。
-- 目录符号链接只在 `DIRECTORY` 模式下返回，不会递归搜索其内容；文件符号链接仍可在文件模式下返回。
-- 空路径或空筛选列表使用对应默认值，空 `EXCLUDE_LIST_VAR` 表示不输出排除列表。工作目录不存在时返回空列表。无法识别的参数、完全缺少值的关键字会报错。
-- 输出变量与排除变量不能同名。以 `_fetch_paths_` 开头的名称，以及 CMake 参数变量 `ARGC`、`ARGN`、`ARGV` 和 `ARGV<n>`，属于保留名称。
-- 在带引号的 CMake 字符串中应转义正则反斜杠，例如 `"\\.cpp$"`；也可以使用 `[=[\.cpp$]=]` 这样的括号参数。单个正则参数中的分号会保留。结果路径若含分号或不成对的方括号，无法在 CMake 列表中可靠表示，不受支持。
+| 参数 | 说明 |
+| :--- | :--- |
+| `output_var` | 必选，接收结果列表的变量名；传入名称，而不是变量的值。 |
+| `RELATIVE_PATH <relative_path>` | 输出路径的相对基准。传入相对路径时，以 `CMAKE_CURRENT_SOURCE_DIR` 为基准解析；默认值为 `CMAKE_CURRENT_SOURCE_DIR`。 |
+| `WORKING_DIRECTORY <directory>` | 要搜索的目录。传入相对路径时，以 `CMAKE_CURRENT_SOURCE_DIR` 为基准解析；默认值为 `CMAKE_CURRENT_SOURCE_DIR`。 |
+| `OUTPUT_FILTER_LIST <regex> ...` | 仅保留至少匹配一个正则的路径。文件模式默认为 `.+\.(c\|cpp\|cc\|cxx\|C)$`，`DIRECTORY` 模式默认为 `.*`。 |
+| `EXCLUDE_FILTER_LIST <regex> ...` | 在输出筛选后，移除匹配任意一个排除正则的路径。 |
+| `EXCLUDE_LIST_VAR <var>` | 接收通过输出筛选、但被排除规则移除的路径；还可由 `EXCLUDE_LIST_FILTER_LIST` 进一步筛选。未提供排除规则时，此列表为空。 |
+| `EXCLUDE_LIST_FILTER_LIST <regex> ...` | 在排除列表中，仅保留至少匹配一个正则的路径，默认为 `.*`。不会改变 `output_var`。 |
+| `APPEND` | 将新结果追加到 `output_var`，而不是覆盖原有内容；不会去重。 |
+| `DISABLE_RECURSION` | 只搜索工作目录，不搜索其子目录。 |
+| `DIRECTORY` | 收集目录路径，而不是文件路径。 |
 
 ## 示例
 
-- 获取 `CMAKE_CURRENT_SOURCE_DIR` 目录中所有 C/C++ 源文件的相对路径。
+以下示例均在项目根目录引入模块后执行，使用下面的目录结构。
+结果采用 CMake 列表格式，各项之间以分号分隔。
 
-  ```cmake
-  fetch_paths(output_files)
-  ```
+```text
+my_app/
+  src/
+    main.cpp
+    util.h
+    generated/version.cpp
+    tests/test_main.cpp
+  platform/windows/native.cpp
+```
 
-- 获取 `CMAKE_CURRENT_SOURCE_DIR` 目录中所有 C/C++ 源文件的相对路径，但不查找子目录。
+### 搜索目录与输出基准
 
-  ```cmake
-  fetch_paths(output_files DISABLE_RECURSION)
-  ```
+改变 `WORKING_DIRECTORY` 不会改变输出路径的相对基准：
 
-- 获取 `CMAKE_CURRENT_SOURCE_DIR` 目录中所有 C/C++ 源文件的相对于 `CMAKE_SOURCE_DIR` 的路径。
+```cmake
+fetch_paths(sources WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
 
-  ```cmake
-  fetch_paths(output_files RELATIVE_PATH ${CMAKE_SOURCE_DIR})
-  ```
+```text
+sources = src/generated/version.cpp;src/main.cpp;src/tests/test_main.cpp
+```
 
-- 获取 `CMAKE_SOURCE_DIR` 目录中所有 C/C++ 源文件的相对于 `CMAKE_CURRENT_SOURCE_DIR` 的路径。
+如果希望结果相对于 `src/`，还需要指定 `RELATIVE_PATH`：
 
-  ```cmake
-  fetch_paths(output_files WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  ```
+```cmake
+fetch_paths(sources
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    RELATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
 
-- 获取 `CMAKE_CURRENT_SOURCE_DIR` 目录中所有参与 Qt 编译的文件的相对路径。
+```text
+sources = generated/version.cpp;main.cpp;tests/test_main.cpp
+```
 
-  ```cmake
-  fetch_paths(output_files OUTPUT_FILTER_LIST ".+\\.ui$" ".+\\.qrc$" ".+\\.(c|cpp|cc|cxx)$" ".+\\.h$")
-  ```
+如果要在当前 `CMakeLists.txt` 中直接把结果传给 `add_executable()`，通常保留默认基准更方便。
 
-- 获取 `CMAKE_CURRENT_SOURCE_DIR` 目录中所有目录路径。
+### 排除文件并查看排除列表
 
-  ```cmake
-  fetch_paths(output_dirs DIRECTORY)
-  ```
+排除测试源码和生成的源码，但在排除列表中只保留测试源码：
 
-- 获取 `CMAKE_CURRENT_SOURCE_DIR` 目录中所有目录的相对于系统根目录的路径。
+```cmake
+fetch_paths(sources
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    EXCLUDE_FILTER_LIST "^src/(generated|tests)/"
+    EXCLUDE_LIST_VAR excluded_sources
+    EXCLUDE_LIST_FILTER_LIST "^src/tests/")
+```
 
-  ```cmake
-  # Linux
-  fetch_paths(output_dirs DIRECTORY RELATIVE_PATH "/")
-  # Windows
-  fetch_paths(output_dirs DIRECTORY RELATIVE_PATH "C:/")
-  ```
+```text
+sources = src/main.cpp
+excluded_sources = src/tests/test_main.cpp
+```
 
-- 获取 `CMAKE_CURRENT_SOURCE_DIR` 目录中所有文件和目录的相对路径。
+`src/generated/version.cpp` 仍然不在 `sources` 中；次级筛选只是将它从 `excluded_sources` 中移除。
+`src/util.h` 不匹配默认输出规则，因此不会进入这两个列表。
+正则匹配的是返回路径，所以排除规则需要以 `src/` 开头，而不只是 `tests/` 或 `generated/`。
 
-  ```cmake
-  fetch_paths(output OUTPUT_FILTER_LIST ".*")
-  fetch_paths(output DIRECTORY APPEND)
-  ```
+### 追加其他目录
+
+使用 `APPEND` 合并不同搜索目录的结果：
+
+```cmake
+fetch_paths(sources
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    EXCLUDE_FILTER_LIST "^src/(generated|tests)/")
+fetch_paths(sources APPEND
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows")
+```
+
+```text
+sources = src/main.cpp;platform/windows/native.cpp
+```
+
+`APPEND` 不会去重，也不会重新排列已有项。
+如果同时指定 `EXCLUDE_LIST_VAR`，该变量只接收本次调用的排除结果，不会追加到原有排除列表。
+
+### 按文件类型筛选和分组
+
+提供多条正则，让头文件排在源文件之前：
+
+```cmake
+fetch_paths(files
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    OUTPUT_FILTER_LIST "\\.(h|hpp)$" "\\.(c|cpp|cc|cxx|C)$")
+```
+
+```text
+files = src/util.h;src/generated/version.cpp;src/main.cpp;src/tests/test_main.cpp
+```
+
+每条路径只归入首个匹配的正则分组，组内按路径字典序排列。
+
+### 收集目录与禁用递归
+
+收集目录路径：
+
+```cmake
+fetch_paths(directories DIRECTORY
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
+
+```text
+directories = src/generated;src/tests
+```
+
+也可以只收集 `src/` 中的源文件，不搜索子目录：
+
+```cmake
+fetch_paths(sources DISABLE_RECURSION
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
+
+```text
+sources = src/main.cpp
+```
+
+## 行为与限制
+
+- 正则匹配返回的路径字符串，而不只是文件名。
+  Windows 下输出基准与搜索目录位于不同卷时，返回绝对路径。
+- 新结果按首个匹配的输出正则分组，组间遵循正则顺序。多个正则重叠不会使同一路径重复出现。
+  `APPEND` 不会重新筛选或排列已有项。
+- 指定 `EXCLUDE_LIST_VAR` 时，每次调用都会覆盖该变量，`APPEND` 模式也不例外。
+  排除列表的次级筛选同样按正则顺序分组并保留匹配项，不改变主输出。
+- 目录符号链接只在 `DIRECTORY` 模式下返回，不会递归搜索其内容。
+  文件符号链接仍可在文件模式下返回。
+- 显式传入空路径或空正则列表时，使用对应默认值。非空正则列表中的空项会被忽略。
+  传入 `EXCLUDE_LIST_VAR ""` 表示不输出排除列表。
+- 工作目录不存在时返回空列表。
+  无法识别的参数、完全缺少值的关键字会报错；这与显式传入空字符串不同。
+- 输出变量与排除变量不能同名。
+  以 `_fetch_paths_` 开头的名称，以及 `ARGC`、`ARGN`、`ARGV` 和 `ARGV` 后接一位或多位数字的名称，属于保留名称。
+- 在带引号的 CMake 字符串中应转义正则反斜杠，例如 `"\\.cpp$"`；也可以使用 `[=[\.cpp$]=]` 这样的括号参数。
+  单个正则参数中的分号会保留。
+- 不支持含分号或不成对方括号的结果路径，
+  因为它们无法在 CMake 列表中可靠表示。
 
 ## 运行测试
 
@@ -142,4 +229,5 @@ cmake --build . --config Debug
 ctest -C Debug --output-on-failure
 ```
 
-原有断言也会在配置阶段执行。CTest 会运行这些断言和边界回归测试；环境无法创建符号链接时，对应检查会输出原因并跳过。
+原有断言也会在配置阶段执行。CTest 会运行这些断言和边界回归测试。
+环境无法创建符号链接时，对应检查会输出原因并跳过。

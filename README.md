@@ -1,36 +1,44 @@
 # fetch_paths.cmake
 
-[[🇨🇳 中文]](README_zh.md)
+[中文](README_zh.md)
 
 ## Introduction
 
-**A minimal yet powerful CMake utility for smart file & directory path handling.**
+`fetch_paths.cmake` is a lightweight CMake utility for collecting file or directory paths.
+It supports recursive searches, regex filtering, and configurable relative paths.
 
-Tired of manually managing paths in your CMake projects? `fetch_paths.cmake` provides a **lightweight, flexible solution** to:
+**Searches run during CMake configuration.** After adding or removing files or directories, rerun CMake to refresh the results;
+building alone does not discover these changes.
 
-- 🔍 Dynamically retrieve file/directory paths
-- ⚙️ Support recursive search and regex filtering
-- 📏 Generate paths relative to specified directory
+## Quick Start
 
-```cmake
-include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/fetch_paths.cmake")
-fetch_paths(output_files OUTPUT_FILTER_LIST ".+\\.(c|cpp|h|hpp|qrc|ui)$")  # That's it!
-add_executable(qt_pro ${output_files})
+Requires **CMake 3.10 or newer**. Copy `cmake/fetch_paths.cmake` into your project's `cmake/` directory.
+For a project with `src/main.cpp` as its entry point:
+
+```text
+my_app/
+  CMakeLists.txt
+  cmake/fetch_paths.cmake
+  src/main.cpp
 ```
 
-**Ideal for:**
+Use the following `CMakeLists.txt`:
 
-✔ Modern CMake projects
+```cmake
+cmake_minimum_required(VERSION 3.10)
+project(my_app LANGUAGES CXX)
 
-✔ Projects with dynamic file structures
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/fetch_paths.cmake")
 
-✔ Replacing messy `file(GLOB)` or manual path lists
+fetch_paths(sources WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+add_executable(my_app ${sources})
+```
 
-## Requirements and Setup
+The result is `src/main.cpp`, relative to the directory containing this `CMakeLists.txt`.
+Keep build and third-party directories outside the search directory, or exclude them explicitly.
+A recursive search of the project root can also collect generated sources, such as CMake's compiler identification files.
 
-Requires **CMake 3.10 or newer**. Copy `cmake/fetch_paths.cmake` into your project's `cmake/` directory, then include it using the explicit path shown above.
-
-Alternatively, add that directory to the module search path and use the module name **without** the `.cmake` suffix:
+Alternatively, add the copied directory to the module search path and include the module **without** the `.cmake` suffix:
 
 ```cmake
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -52,85 +60,162 @@ fetch_paths(<output_var>
             [DIRECTORY])
 ```
 
-## Parameter Explanation
+## Parameters
 
-| Parameter Name                         | Description                                                  |
-| :------------------------------------- | :----------------------------------------------------------- |
-| `output_var`                           | Mandatory. This variable will store the list of paths (files or directories) identified by the search. |
-| `RELATIVE_PATH <relative_path>`        | Defines the base directory to which the output paths will be made relative. If not specified, paths default to being relative to `CMAKE_CURRENT_SOURCE_DIR`. |
-| `WORKING_DIRECTORY <directory>`        | Specifies the directory where the search begins. This can be provided as a relative path (based on `CMAKE_CURRENT_SOURCE_DIR`). If omitted, it defaults to `CMAKE_CURRENT_SOURCE_DIR`. |
-| `OUTPUT_FILTER_LIST <regex> ...`       | **A list of regular expressions** used to filter the output results. Only paths matching at least one of these patterns are kept. By default, this is set to `.+\.(c\|cpp\|cc\|cxx\|C)$` for files, or `.*` when the `DIRECTORY` option is enabled. |
-| `EXCLUDE_FILTER_LIST <regex> ...`      | **A list of regular expressions** defining patterns for paths to exclude. These filters are applied after the output filters, removing any paths that match the specified patterns. |
-| `EXCLUDE_LIST_VAR <var>`               | Specifies a variable name where paths that do not meet the filter criteria are stored. If no `EXCLUDE_FILTER_LIST` is provided, this variable remains empty. |
-| `EXCLUDE_LIST_FILTER_LIST <regex> ...` | Applies additional filtering to the paths collected in `EXCLUDE_LIST_VAR`, only retaining those that match the provided regular expressions. **Note that this filter does not affect the main output variable.** |
-| `APPEND`                               | Enables append mode. When set, newly found paths will be added to the existing content of `output_var` rather than replacing it. |
-| `DISABLE_RECURSION`                    | Disables recursive search, so the function will only search within the specified working directory without descending into subdirectories. |
-| `DIRECTORY`                            | Indicates that the function should retrieve directory paths **instead of file paths**. When used, the default **output filter** automatically changes to `.*`. |
-
-## Behavior and Limitations
-
-- **Scanning happens during CMake configuration, not continuously.** After adding or removing files, rerun CMake to refresh the list; rebuilding alone does not discover the changes.
-- Regexes match the returned paths, normally relative to `RELATIVE_PATH`, not just filenames. On Windows, if the base and search directory are on different volumes, absolute paths are returned instead.
-- New results are grouped by the first matching output regex, in regex order; each group keeps lexicographical path order. Overlapping regexes do not duplicate a path. `APPEND` preserves existing entries and duplicates without reordering them.
-- The exclusion list contains only paths that passed an output filter and then matched an exclusion filter. It is replaced on every call, including in `APPEND` mode. Secondary exclusion filters group and retain paths in the same way as output filters; they do not change the main output.
-- Directory symlinks are returned only in `DIRECTORY` mode and are not searched recursively. File symlinks remain eligible in file mode.
-- An empty path or filter value uses the corresponding default; an empty `EXCLUDE_LIST_VAR` disables exclusion output. A nonexistent working directory returns an empty list. Unknown arguments and keywords without values are errors.
-- Output and exclusion variable names must differ. Names starting with `_fetch_paths_`, and CMake argument variables `ARGC`, `ARGN`, `ARGV`, and `ARGV<n>`, are reserved.
-- Escape regex backslashes in quoted CMake strings, for example `"\\.cpp$"`, or use bracket arguments such as `[=[\.cpp$]=]`. A semicolon inside a single regex argument is preserved. Result paths containing semicolons or unbalanced square brackets cannot be represented reliably in CMake lists and are not supported.
+| Parameter | Description |
+| :--- | :--- |
+| `output_var` | Required. Name of the variable that receives the result list; pass the name, not its value. |
+| `RELATIVE_PATH <relative_path>` | Base directory for the returned paths. Relative values are resolved against `CMAKE_CURRENT_SOURCE_DIR`; the default is `CMAKE_CURRENT_SOURCE_DIR`. |
+| `WORKING_DIRECTORY <directory>` | Directory to search. Relative values are resolved against `CMAKE_CURRENT_SOURCE_DIR`; the default is `CMAKE_CURRENT_SOURCE_DIR`. |
+| `OUTPUT_FILTER_LIST <regex> ...` | Keep paths matching at least one regex. Defaults to `.+\.(c\|cpp\|cc\|cxx\|C)$` for files, or `.*` in `DIRECTORY` mode. |
+| `EXCLUDE_FILTER_LIST <regex> ...` | Remove paths matching any of these regexes after applying the output filters. |
+| `EXCLUDE_LIST_VAR <var>` | Variable that receives paths accepted by the output filters but removed by the exclusion filters, optionally narrowed by `EXCLUDE_LIST_FILTER_LIST`. It is empty if no exclusion filters are supplied. |
+| `EXCLUDE_LIST_FILTER_LIST <regex> ...` | Keep only excluded paths matching at least one regex. Defaults to `.*`. This does not change `output_var`. |
+| `APPEND` | Append new results to `output_var` instead of replacing it. Duplicates are not removed. |
+| `DISABLE_RECURSION` | Search only the working directory, without searching its subdirectories. |
+| `DIRECTORY` | Return directories instead of files. |
 
 ## Examples
 
-- Retrieve the relative paths of all C/C++ source files in the `CMAKE_CURRENT_SOURCE_DIR` directory.
+The examples below run from the project root after including the module, using this directory structure.
+Results are shown as CMake lists, with entries separated by semicolons.
 
-  ```cmake
-  fetch_paths(output_files)
-  ```
+```text
+my_app/
+  src/
+    main.cpp
+    util.h
+    generated/version.cpp
+    tests/test_main.cpp
+  platform/windows/native.cpp
+```
 
-- Retrieve the relative paths of all C/C++ source files in the `CMAKE_CURRENT_SOURCE_DIR` directory, but do not search subdirectories.
+### Search Directory and Output Base
 
-  ```cmake
-  fetch_paths(output_files DISABLE_RECURSION)
-  ```
+Changing `WORKING_DIRECTORY` does not change the output base:
 
-- Retrieve the paths of all C/C++ source files in the `CMAKE_CURRENT_SOURCE_DIR` directory relative to `CMAKE_SOURCE_DIR`.
+```cmake
+fetch_paths(sources WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
 
-  ```cmake
-  fetch_paths(output_files RELATIVE_PATH ${CMAKE_SOURCE_DIR})
-  ```
+```text
+sources = src/generated/version.cpp;src/main.cpp;src/tests/test_main.cpp
+```
 
-- Retrieve the paths of all C/C++ source files in the `CMAKE_SOURCE_DIR` directory relative to `CMAKE_CURRENT_SOURCE_DIR`.
+To return paths relative to `src/`, set `RELATIVE_PATH` as well:
 
-  ```cmake
-  fetch_paths(output_files WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  ```
+```cmake
+fetch_paths(sources
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    RELATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
 
-- Retrieve the relative paths of all files involved in Qt compilation in the `CMAKE_CURRENT_SOURCE_DIR` directory.
+```text
+sources = generated/version.cpp;main.cpp;tests/test_main.cpp
+```
 
-  ```cmake
-  fetch_paths(output_files OUTPUT_FILTER_LIST ".+\\.ui$" ".+\\.qrc$" ".+\\.(c|cpp|cc|cxx)$" ".+\\.h$")
-  ```
+When passing the result directly to `add_executable()` in the current `CMakeLists.txt`, keeping the default base is usually more convenient.
 
-- Retrieve all directory paths in the `CMAKE_CURRENT_SOURCE_DIR` directory.
+### Exclude Files and Inspect the Exclusion List
 
-  ```cmake
-  fetch_paths(output_dirs DIRECTORY)
-  ```
+Exclude test and generated sources, but keep only test sources in the exclusion list:
 
-- Retrieve all directory paths in the `CMAKE_CURRENT_SOURCE_DIR` directory relative to the system root directory.
+```cmake
+fetch_paths(sources
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    EXCLUDE_FILTER_LIST "^src/(generated|tests)/"
+    EXCLUDE_LIST_VAR excluded_sources
+    EXCLUDE_LIST_FILTER_LIST "^src/tests/")
+```
 
-  ```cmake
-  # Linux
-  fetch_paths(output_dirs DIRECTORY RELATIVE_PATH "/")
-  # Windows
-  fetch_paths(output_dirs DIRECTORY RELATIVE_PATH "C:/")
-  ```
+```text
+sources = src/main.cpp
+excluded_sources = src/tests/test_main.cpp
+```
 
-- Retrieve the relative paths of all files and directories in the `CMAKE_CURRENT_SOURCE_DIR` directory.
+`src/generated/version.cpp` is still excluded from `sources`; the secondary filter only removes it from `excluded_sources`.
+`src/util.h` never enters either list because it does not match the default output filter.
+Regexes match returned paths, which is why the exclusion patterns start with `src/` rather than just `tests/` or `generated/`.
 
-  ```cmake
-  fetch_paths(output OUTPUT_FILTER_LIST ".*")
-  fetch_paths(output DIRECTORY APPEND)
-  ```
+### Append Another Directory
+
+Use `APPEND` to combine results from separate searches:
+
+```cmake
+fetch_paths(sources
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    EXCLUDE_FILTER_LIST "^src/(generated|tests)/")
+fetch_paths(sources APPEND
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows")
+```
+
+```text
+sources = src/main.cpp;platform/windows/native.cpp
+```
+
+`APPEND` does not remove duplicates or reorder existing entries.
+If you also specify `EXCLUDE_LIST_VAR`, that variable receives only the current call's excluded results; it is not appended to.
+
+### Filter and Group by File Type
+
+Supply multiple regexes to group headers before source files:
+
+```cmake
+fetch_paths(files
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    OUTPUT_FILTER_LIST "\\.(h|hpp)$" "\\.(c|cpp|cc|cxx|C)$")
+```
+
+```text
+files = src/util.h;src/generated/version.cpp;src/main.cpp;src/tests/test_main.cpp
+```
+
+Each path belongs to the first matching regex group. Paths within each group are in lexicographical order.
+
+### Directories and Non-Recursive Searches
+
+Collect directory paths:
+
+```cmake
+fetch_paths(directories DIRECTORY
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
+
+```text
+directories = src/generated;src/tests
+```
+
+Or collect source files directly inside `src/`, without searching subdirectories:
+
+```cmake
+fetch_paths(sources DISABLE_RECURSION
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
+
+```text
+sources = src/main.cpp
+```
+
+## Behavior and Limitations
+
+- Regexes match paths in their returned form, not just filenames.
+  On Windows, if the output base and search directory are on different volumes, absolute paths are returned instead.
+- New results are grouped by the first matching output regex, in regex order. Overlapping regexes do not duplicate a path.
+  `APPEND` does not re-filter or reorder existing entries.
+- When `EXCLUDE_LIST_VAR` is specified, its value is replaced on each call, including in `APPEND` mode.
+  Secondary exclusion filters group and retain paths in the same way as output filters, without changing the main output.
+- Directory symlinks are returned only in `DIRECTORY` mode and are not searched recursively.
+  File symlinks remain eligible in file mode.
+- Explicit empty path arguments and empty regex lists use their defaults. Empty entries in an otherwise nonempty regex list are ignored.
+  Passing `EXCLUDE_LIST_VAR ""` disables exclusion output.
+- A nonexistent working directory returns an empty list.
+  Unknown arguments and keywords with no value at all are errors; this is different from explicitly passing an empty string.
+- Output and exclusion variable names must differ.
+  Names starting with `_fetch_paths_`, plus `ARGC`, `ARGN`, `ARGV`, and `ARGV` followed by one or more digits, are reserved.
+- Escape regex backslashes in quoted CMake strings, for example `"\\.cpp$"`, or use bracket arguments such as `[=[\.cpp$]=]`.
+  A semicolon inside a single regex argument is preserved.
+- Result paths containing semicolons or unbalanced square brackets cannot be represented reliably in CMake lists
+  and are not supported.
 
 ## Running Tests
 
@@ -144,4 +229,5 @@ cmake --build . --config Debug
 ctest -C Debug --output-on-failure
 ```
 
-The original assertions also run during configuration. CTest runs those assertions and the boundary regression suite; symlink checks are skipped with a reason if the environment cannot create symlinks.
+The original assertions also run during configuration. CTest runs those assertions and the boundary regression suite.
+Symlink checks are skipped with a reason if the environment cannot create symlinks.
