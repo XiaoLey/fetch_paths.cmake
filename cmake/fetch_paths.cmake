@@ -1,5 +1,5 @@
 if(CMAKE_VERSION VERSION_LESS "3.10")
-    message(FATAL_ERROR "fetch_paths.cmake requires CMake 3.10 or newer")
+    message(FATAL_ERROR "fetch_paths.cmake requires CMake 3.10 or newer (current version: ${CMAKE_VERSION})")
 endif()
 
 cmake_policy(PUSH)
@@ -144,7 +144,10 @@ function(fetch_paths _fetch_paths_output_var)
     # Reserve the internal prefix to avoid collisions with caller output variables
     if("${_fetch_paths_output_var}" MATCHES "^_fetch_paths_" OR
        "${_fetch_paths_output_var}" MATCHES "^(ARGC|ARGN|ARGV[0-9]*)$")
-        message(FATAL_ERROR "Reserved output variable name: ${_fetch_paths_output_var}")
+        message(FATAL_ERROR
+            "Reserved output variable name: '${_fetch_paths_output_var}'. "
+            "Choose a name that does not start with '_fetch_paths_' and is not "
+            "ARGC, ARGN, ARGV, or ARGV followed by one or more digits.")
     endif()
     set(_fetch_paths_original_output "${${_fetch_paths_output_var}}")
 
@@ -185,10 +188,13 @@ function(fetch_paths _fetch_paths_output_var)
     if(NOT "${_fetch_paths_args_EXCLUDE_LIST_VAR}" STREQUAL "")
         if("${_fetch_paths_args_EXCLUDE_LIST_VAR}" MATCHES "^_fetch_paths_" OR
            "${_fetch_paths_args_EXCLUDE_LIST_VAR}" MATCHES "^(ARGC|ARGN|ARGV[0-9]*)$")
-            message(FATAL_ERROR "Reserved exclusion variable name: ${_fetch_paths_args_EXCLUDE_LIST_VAR}")
+            message(FATAL_ERROR
+                "Reserved exclusion variable name: '${_fetch_paths_args_EXCLUDE_LIST_VAR}'. "
+                "Choose a name that does not start with '_fetch_paths_' and is not "
+                "ARGC, ARGN, ARGV, or ARGV followed by one or more digits.")
         endif()
         if("${_fetch_paths_args_EXCLUDE_LIST_VAR}" STREQUAL "${_fetch_paths_output_var}")
-            message(FATAL_ERROR "output_var and EXCLUDE_LIST_VAR must be different")
+            message(FATAL_ERROR "output_var and EXCLUDE_LIST_VAR must be different (both are '${_fetch_paths_output_var}')")
         endif()
     endif()
 

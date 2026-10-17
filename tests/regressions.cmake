@@ -23,7 +23,8 @@ function(expect_failure name body expected_message)
     file(WRITE "${_script}" "cmake_minimum_required(VERSION 3.10)\ninclude(\"${FETCH_PATHS_MODULE}\")\nset(CMAKE_CURRENT_SOURCE_DIR \"${work}\")\n${body}\n")
     execute_process(COMMAND "${CMAKE_COMMAND}" -P "${_script}"
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _error)
-    if("${_result}" STREQUAL "0" OR NOT "${_output}${_error}" MATCHES "${expected_message}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " _normalized_output "${_output}${_error}")
+    if("${_result}" STREQUAL "0" OR NOT "${_normalized_output}" MATCHES "${expected_message}")
         message(FATAL_ERROR "${name}: expected failure matching [${expected_message}], got [${_result}]\n${_output}${_error}")
     endif()
 
@@ -232,17 +233,37 @@ else()
 endif()
 
 expect_failure(empty-output "fetch_paths(\"\")" "output_var is empty")
-expect_failure(unknown-option "fetch_paths(paths DISABLE_RECURSON)" "Unrecognized arguments")
-expect_failure(false-like-option "fetch_paths(paths OFF)" "Unrecognized arguments")
+expect_failure(unknown-option "fetch_paths(paths DISABLE_RECURSON)" "Unrecognized arguments: DISABLE_RECURSON")
+expect_failure(false-like-option "fetch_paths(paths OFF)" "Unrecognized arguments: OFF")
 foreach(_keyword RELATIVE_PATH WORKING_DIRECTORY EXCLUDE_LIST_VAR OUTPUT_FILTER_LIST EXCLUDE_FILTER_LIST EXCLUDE_LIST_FILTER_LIST)
     expect_failure("missing-${_keyword}" "fetch_paths(paths ${_keyword})" "Missing value for ${_keyword}")
     expect_failure("missing-before-option-${_keyword}" "fetch_paths(paths ${_keyword} DIRECTORY)" "Missing value for ${_keyword}")
 endforeach()
-expect_failure(same-output "fetch_paths(paths EXCLUDE_LIST_VAR paths)" "must be different")
-expect_failure(reserved-output "fetch_paths(_fetch_paths_output)" "Reserved output variable")
-expect_failure(reserved-argument-output "fetch_paths(ARGV0)" "Reserved output variable")
-expect_failure(reserved-exclusion "fetch_paths(paths EXCLUDE_LIST_VAR _fetch_paths_excluded)" "Reserved exclusion variable")
-expect_failure(reserved-argument-exclusion "fetch_paths(paths EXCLUDE_LIST_VAR ARGN)" "Reserved exclusion variable")
+expect_failure(same-output "fetch_paths(paths EXCLUDE_LIST_VAR paths)"
+    "output_var and EXCLUDE_LIST_VAR must be different [(]both are 'paths'[)]")
+set(_reserved_name_rule
+    "Choose a name that does not start with '_fetch_paths_' and is not ARGC, ARGN, ARGV, or ARGV followed by one or more digits[.]")
+expect_failure(reserved-output "fetch_paths(_fetch_paths_output)"
+    "Reserved output variable name: '_fetch_paths_output'[.] ${_reserved_name_rule}")
+expect_failure(reserved-argument-output "fetch_paths(ARGV0)"
+    "Reserved output variable name: 'ARGV0'[.] ${_reserved_name_rule}")
+expect_failure(reserved-exclusion "fetch_paths(paths EXCLUDE_LIST_VAR _fetch_paths_excluded)"
+    "Reserved exclusion variable name: '_fetch_paths_excluded'[.] ${_reserved_name_rule}")
+expect_failure(reserved-argument-exclusion "fetch_paths(paths EXCLUDE_LIST_VAR ARGN)"
+    "Reserved exclusion variable name: 'ARGN'[.] ${_reserved_name_rule}")
+
+# Override version metadata in a subprocess to test the guard, not an old executable
+expect_failure(unsupported-version "set(CMAKE_VERSION 3.9.9)\ninclude(\"${FETCH_PATHS_MODULE}\")"
+    "fetch_paths[.]cmake requires CMake 3[.]10 or newer [(]current version: 3[.]9[.]9[)]")
+
+# Invalid regexes keep CMake's native diagnostics when the filters are executed
+expect_failure(invalid-output-regex "fetch_paths(paths OUTPUT_FILTER_LIST \"[\")"
+    [=[Regular expression "\[" cannot compile]=])
+expect_failure(invalid-exclusion-regex "fetch_paths(paths OUTPUT_FILTER_LIST \".*\" EXCLUDE_FILTER_LIST \"[\")"
+    [=[Regular expression "\[" cannot compile]=])
+expect_failure(invalid-secondary-regex
+    "fetch_paths(paths OUTPUT_FILTER_LIST \".*\" EXCLUDE_FILTER_LIST \".*\" EXCLUDE_LIST_VAR excluded EXCLUDE_LIST_FILTER_LIST \"[\")"
+    [=[failed to compile regex "\["]=])
 
 # Test legacy sorting in isolated processes; reversed order must be rejected
 set(_existing_tests "${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt")
