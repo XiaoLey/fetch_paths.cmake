@@ -1,4 +1,11 @@
-include(${FETCH_PATHS_CMAKE_DIR}/fetch_paths.cmake)
+cmake_minimum_required(VERSION 3.10)
+
+if(CMAKE_SCRIPT_MODE_FILE)
+    set(CMAKE_CURRENT_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+    get_filename_component(CMAKE_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+endif()
+
+include("${FETCH_PATHS_CMAKE_DIR}/fetch_paths.cmake")
 
 # Ensure global variables INDEX and TOTAL_TESTS
 set(INDEX 0 CACHE INTERNAL "Current test index")
@@ -74,8 +81,12 @@ function(check_list_order list_var)
 
         # Dynamically handle list removal method based on CMake version
         if(CMAKE_VERSION VERSION_LESS "3.12")
-            # Use RANGE approach for older CMake versions
-            list(REMOVE_AT _remaining_list RANGE 0 ${_idx})
+            # Generate removal indices for versions without SUBLIST
+            set(_remove_indices "")
+            foreach(_index RANGE 0 ${_idx})
+                list(APPEND _remove_indices ${_index})
+            endforeach()
+            list(REMOVE_AT _remaining_list ${_remove_indices})
         else()
             # Use SUBLIST approach for CMake 3.12 and above
             list(LENGTH _remaining_list _len)
@@ -139,7 +150,7 @@ check_list_length(files 1)
 unset(files)
 
 # Check if the `EXCLUDE_FILTER_LIST` is working correctly
-fetch_paths(files EXCLUDE_LIST_VAR exc_files EXCLUDE_FILTER_LIST "\.cpp$")
+fetch_paths(files EXCLUDE_LIST_VAR exc_files EXCLUDE_FILTER_LIST "\\.cpp$")
 check_strs_exists(files a.c folder2/folder3/file3.c)
 check_strs_not_exists(files b.cpp folder1/file1.cpp folder2/folder3/file3.cpp)
 check_strs_exists(exc_files b.cpp folder1/file1.cpp folder2/folder3/file3.cpp)
@@ -150,7 +161,7 @@ unset(files)
 unset(exc_files)
 
 # Check if the `OUTPUT_FILTER_LIST` and `EXCLUDE_FILTER_LIST` are working together correctly
-fetch_paths(files OUTPUT_FILTER_LIST "\.h$" "\.hpp$" EXCLUDE_LIST_VAR exc_files EXCLUDE_FILTER_LIST "^a\.h$")
+fetch_paths(files OUTPUT_FILTER_LIST "\\.h$" "\\.hpp$" EXCLUDE_LIST_VAR exc_files EXCLUDE_FILTER_LIST "^a\\.h$")
 check_list_order(files folder2/folder3/file3.h b.hpp)
 check_strs_exists(files folder2/folder3/file3.h b.hpp)
 check_list_length(files 2)
@@ -161,19 +172,19 @@ unset(files)
 unset(exc_files)
 
 # Check if `OUTPUT_FILTER_LIST`, `EXCLUDE_FILTER_LIST` and `DISABLE_RECURSION` are working together correctly
-fetch_paths(files OUTPUT_FILTER_LIST ".[^c]+$" "\.c$" EXCLUDE_LIST_VAR exc_files EXCLUDE_FILTER_LIST "CMakeLists\.txt$" DISABLE_RECURSION)
-check_strs_exists(files a.c b.cpp a.h b.hpp)
+fetch_paths(files OUTPUT_FILTER_LIST ".[^c]+$" "\\.c$" EXCLUDE_LIST_VAR exc_files EXCLUDE_FILTER_LIST "CMakeLists\\.txt$" DISABLE_RECURSION)
+check_strs_exists(files a.c b.cpp a.h b.hpp regressions.cmake)
 check_list_order(files a.h a.c)
 check_strs_not_exists(files CMakeLists.txt)
 check_strs_exists(exc_files CMakeLists.txt)
-check_list_length(files 4)
+check_list_length(files 5)
 check_list_length(exc_files 1)
 
 unset(files)
 unset(exc_files)
 
 # Check if the `EXCLUDE_LIST_FILTER_LIST` is working correctly
-fetch_paths(files EXCLUDE_LIST_VAR exc_files EXCLUDE_FILTER_LIST "\.cpp$" EXCLUDE_LIST_FILTER_LIST "^[^/]+$")
+fetch_paths(files EXCLUDE_LIST_VAR exc_files EXCLUDE_FILTER_LIST "\\.cpp$" EXCLUDE_LIST_FILTER_LIST "^[^/]+$")
 check_strs_exists(files a.c folder2/folder3/file3.c)
 check_strs_not_exists(files b.cpp folder1/file1.cpp folder2/folder3/file3.cpp)
 check_strs_exists(exc_files b.cpp)
@@ -183,23 +194,23 @@ unset(files)
 unset(exc_files)
 
 # Check if the `APPEND` option is working correctly
-fetch_paths(files OUTPUT_FILTER_LIST "\.h$|\.hpp$")
-fetch_paths(files OUTPUT_FILTER_LIST "\.h$|\.hpp$" APPEND)
+fetch_paths(files OUTPUT_FILTER_LIST "\\.h$|\\.hpp$")
+fetch_paths(files OUTPUT_FILTER_LIST "\\.h$|\\.hpp$" APPEND)
 check_list_length(files 6)
 list(REMOVE_DUPLICATES files)
 check_list_length(files 3)
 fetch_paths(files OUTPUT_FILTER_LIST ".*")
 fetch_paths(files DIRECTORY APPEND)
-check_list_length(files 15)
+check_list_length(files 16)
 list(REMOVE_DUPLICATES files)
-check_list_length(files 15)
+check_list_length(files 16)
 
 unset(files)
 
 # Check if the sorting function is working correctly
-fetch_paths(files OUTPUT_FILTER_LIST "\.h$" "\.hpp$")
+fetch_paths(files OUTPUT_FILTER_LIST "\\.h$" "\\.hpp$")
 check_list_order(files a.h folder2/folder3/file3.h b.hpp)
-fetch_paths(files OUTPUT_FILTER_LIST "\.h$|\.hpp$")
+fetch_paths(files OUTPUT_FILTER_LIST "\\.h$|\\.hpp$")
 check_list_order(files a.h b.hpp folder2/folder3/file3.h)
 
 unset(files)
