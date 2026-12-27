@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.10)
 
-project(fetch_paths_cmake VERSION 0.1.6 LANGUAGES)
+project(fetch_paths_cmake VERSION 0.1.7 LANGUAGES)
 
 set(FETCH_PATHS_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake" CACHE PATH "Path to cmake directory")
 
