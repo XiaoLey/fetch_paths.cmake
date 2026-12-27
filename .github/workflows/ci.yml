@@ -1,0 +1,62 @@
+name: CMake tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        cmake: [system, "3.10.3"]
+        include:
+          - os: macos-latest
+            cmake: system
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the minimum supported CMake
+        if: matrix.cmake == '3.10.3'
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          if ($IsWindows) {
+            $linkTool = (Get-Command cmake.exe).Source.Replace('\', '/')
+            "LINK_CMAKE=$linkTool" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+            $folder = 'cmake-3.10.3-win64-x64'
+            $file = "$folder.zip"
+            $hash = '3bd57d1cfcf720a4cc72db77bda4c76a7b700fb0341821ad868963ad28856cd0'
+          } else {
+            $folder = 'cmake-3.10.3-Linux-x86_64'
+            $file = "$folder.tar.gz"
+            $hash = '9e7c48b797484f74c5ee3ae55132b40b16ed8e81ee762402da8971205b0a896b'
+          }
+          Invoke-WebRequest "https://cmake.org/files/v3.10/$file" -OutFile $file
+          if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $hash) {
+            throw "Unexpected CMake archive digest"
+          }
+          cmake -E tar xf $file
+          Join-Path $PWD "$folder/bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Configure, build and run CTest
+        shell: bash
+        run: |
+          cmake --version
+          if [[ "${{ matrix.cmake }}" == "3.10.3" ]]; then
+            cmake --version | grep -F 'cmake version 3.10.3'
+          fi
+          mkdir build
+          cd build
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cmake -G Ninja "-DFETCH_PATHS_TEST_LINK_CMAKE=${LINK_CMAKE:-}" ..
+          else
+            cmake -G 'Unix Makefiles' ..
+          fi
+          cmake --build . --config Debug
+          ctest -C Debug --output-on-failure
