@@ -17,19 +17,26 @@ function(assert_equal actual expected description)
     set(ASSERTIONS "${_count}" PARENT_SCOPE)
 endfunction()
 
-# Failure cases must fail for the expected reason, not just return a nonzero status
-function(expect_failure name body expected_message)
+# Check both the diagnostic and whether the call remains usable.
+function(expect_diagnostic name body expected_message mode)
     set(_script "${FETCH_PATHS_TEST_DIR}/${name}.cmake")
     file(WRITE "${_script}" "cmake_minimum_required(VERSION 3.10)\ninclude(\"${FETCH_PATHS_MODULE}\")\nset(CMAKE_CURRENT_SOURCE_DIR \"${work}\")\n${body}\n")
     execute_process(COMMAND "${CMAKE_COMMAND}" -P "${_script}"
         RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _error)
     string(REGEX REPLACE "[ \t\r\n]+" " " _normalized_output "${_output}${_error}")
-    if("${_result}" STREQUAL "0" OR NOT "${_normalized_output}" MATCHES "${expected_message}")
-        message(FATAL_ERROR "${name}: expected failure matching [${expected_message}], got [${_result}]\n${_output}${_error}")
+    if((mode STREQUAL "failure" AND "${_result}" STREQUAL "0") OR
+       (mode STREQUAL "warning" AND (NOT "${_result}" STREQUAL "0" OR NOT "${_error}" MATCHES "CMake Warning")) OR
+       NOT "${_normalized_output}" MATCHES "${expected_message}")
+        message(FATAL_ERROR "${name}: expected ${mode} matching [${expected_message}], got [${_result}]\n${_output}${_error}")
     endif()
 
     math(EXPR _count "${ASSERTIONS} + 1")
     set(ASSERTIONS "${_count}" PARENT_SCOPE)
+endfunction()
+
+function(expect_failure name body expected_message)
+    expect_diagnostic("${name}" "${body}" "${expected_message}" failure)
+    set(ASSERTIONS "${ASSERTIONS}" PARENT_SCOPE)
 endfunction()
 
 # Preserve caller state even when include's policy scope is disabled
@@ -198,6 +205,76 @@ if(WIN32)
         message(STATUS "SKIP cross-volume checks: TEMP and test directory are on the same volume")
     endif()
 endif()
+
+# Regexes are individual arguments, not elements of a serialized regex list.
+# All three lists must preserve a single bracket, a trailing escaped backslash
+# and the boundary before the next pattern, even when that group is empty.
+set(_rules "${FETCH_PATHS_TEST_DIR}/rules")
+foreach(_file IN ITEMS "a.cpp" "tests/t.cpp" "tag[1].cpp" "tag%5B1%5D.cpp" "unused.c")
+    file(WRITE "${_rules}/${_file}" "")
+endforeach()
+function(check_rules)
+    set(CMAKE_CURRENT_SOURCE_DIR "${_rules}")
+    fetch_paths(paths OUTPUT_FILTER_LIST [=[\.h$]=] [=[\[]=] [=[\\]=] [=[\.cpp$]=])
+    assert_equal("${paths}" "tag[1].cpp;a.cpp;tag%5B1%5D.cpp;tests/t.cpp" "empty groups and literal left bracket")
+    fetch_paths(paths EXCLUDE_FILTER_LIST [=[\]]=] "^tests/" EXCLUDE_LIST_VAR excluded)
+    assert_equal("${paths}" "a.cpp;tag%5B1%5D.cpp;unused.c" "literal right bracket and next exclusion")
+    assert_equal("${excluded}" "tag[1].cpp;tests/t.cpp" "excluded order with bracket")
+    fetch_paths(paths EXCLUDE_FILTER_LIST [=[\[]=] "^tests/" EXCLUDE_LIST_VAR excluded
+        EXCLUDE_LIST_FILTER_LIST "never" "^tests/" [=[\[]=] "cpp$")
+    assert_equal("${paths}" "a.cpp;tag%5B1%5D.cpp;unused.c" "left bracket cannot suppress another rule")
+    assert_equal("${excluded}" "tests/t.cpp;tag[1].cpp" "secondary empty group and literal bracket")
+    fetch_paths(paths OUTPUT_FILTER_LIST "never" OUTPUT_FILTER_LIST "cpp$" ".*"
+        EXCLUDE_FILTER_LIST "^a" EXCLUDE_FILTER_LIST "^tests/" EXCLUDE_LIST_VAR excluded)
+    assert_equal("${paths}" "tag%5B1%5D.cpp;tag[1].cpp;unused.c" "repeatable multi-value keywords")
+    assert_equal("${excluded}" "a.cpp;tests/t.cpp" "repeatable exclusion list")
+    fetch_paths(paths WORKING_DIRECTORY missing WORKING_DIRECTORY tests)
+    assert_equal("${paths}" "tests/t.cpp" "last single value wins")
+    set(ASSERTIONS "${ASSERTIONS}" PARENT_SCOPE)
+endfunction()
+check_rules()
+
+# Special CMake tokens may appear in names, patterns or an existing output.
+foreach(_token IN ITEMS CACHE PARENT_SCOPE OFF 0)
+    set(_simple "${FETCH_PATHS_TEST_DIR}/tokens/${_token}")
+    file(WRITE "${_simple}/${_token}" "")
+    fetch_paths(paths WORKING_DIRECTORY "${_simple}" RELATIVE_PATH "${_simple}" OUTPUT_FILTER_LIST "${_token}")
+    assert_equal("${paths}" "${_token}" "single special output ${_token}")
+    fetch_paths(paths WORKING_DIRECTORY "${_simple}" RELATIVE_PATH "${_simple}" OUTPUT_FILTER_LIST ".*"
+        EXCLUDE_FILTER_LIST ".*" EXCLUDE_LIST_VAR excluded EXCLUDE_LIST_FILTER_LIST "no-match" "${_token}")
+    assert_equal("${excluded}" "${_token}" "single special exclusion ${_token}")
+    string(CONCAT paths "${_token}")
+    fetch_paths(paths APPEND DISABLE_RECURSION)
+    assert_equal("${paths}" "${_token};a.c;b.cpp" "append after special output ${_token}")
+endforeach()
+function(check_literal_directory)
+    set(CMAKE_CURRENT_SOURCE_DIR "${FETCH_PATHS_TEST_DIR}/tokens")
+    fetch_paths(paths WORKING_DIRECTORY CACHE OUTPUT_FILTER_LIST ".*")
+    assert_equal("${paths}" "CACHE/CACHE" "CACHE as a directory")
+    fetch_paths(paths RELATIVE_PATH PARENT_SCOPE WORKING_DIRECTORY PARENT_SCOPE OUTPUT_FILTER_LIST ".*")
+    assert_equal("${paths}" "PARENT_SCOPE" "PARENT_SCOPE as a directory")
+    set(ASSERTIONS "${ASSERTIONS}" PARENT_SCOPE)
+endfunction()
+check_literal_directory()
+
+expect_diagnostic(warn-after-output [=[
+fetch_paths(paths OUTPUT_FILTER_LIST "cpp$" EXCLUDE_FILTER_LSIT "^a[.]c$")
+if(NOT "${paths}" STREQUAL "b.cpp;a.c")
+    message(FATAL_ERROR "diagnostics changed a legacy regex")
+endif()
+]=] "Did you mean EXCLUDE_FILTER_LIST" warning)
+expect_failure(strict-empty "set(FETCH_PATHS_STRICT ON)\nfetch_paths(paths WORKING_DIRECTORY \"\")" "explicit WORKING_DIRECTORY is empty")
+expect_failure(strict-missing "set(FETCH_PATHS_STRICT ON)\nfetch_paths(paths WORKING_DIRECTORY no-such)" "WORKING_DIRECTORY does not exist")
+expect_failure(typo-after-output "set(FETCH_PATHS_STRICT ON)\nfetch_paths(paths OUTPUT_FILTER_LIST \"cpp$\" EXCLUDE_FILTER_LSIT \"^a\")"
+    "Did you mean EXCLUDE_FILTER_LIST")
+expect_failure(typo-after-exclude "set(FETCH_PATHS_STRICT ON)\nfetch_paths(paths EXCLUDE_FILTER_LIST \"cpp$\" DISABLE_RECURSON)"
+    "Did you mean DISABLE_RECURSION")
+expect_failure(typo-after-secondary "set(FETCH_PATHS_STRICT ON)\nfetch_paths(paths EXCLUDE_LIST_FILTER_LIST \"cpp$\" DIRECtORY)"
+    "Did you mean DIRECTORY")
+set(FETCH_PATHS_STRICT ON)
+fetch_paths(paths OUTPUT_FILTER_LIST "UPPER_CASE" "(DISABLE_RECURSON)" "cpp$")
+assert_equal("${paths}" "b.cpp" "strict mode allows explicit literals")
+unset(FETCH_PATHS_STRICT)
 
 # Directory symlinks must not be traversed or included in file results
 set(_expected_directories nested)
