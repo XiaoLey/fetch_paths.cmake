@@ -15,5 +15,6 @@ if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}")
         COMMAND "${CMAKE_COMMAND}" "-DFETCH_PATHS_MODULE=${FETCH_PATHS_CMAKE_DIR}/fetch_paths.cmake"
                 "-DFETCH_PATHS_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/regressions"
                 "-DFETCH_PATHS_TEST_GENERATOR=${CMAKE_GENERATOR}"
+                "-DFETCH_PATHS_TEST_LINK_CMAKE=${FETCH_PATHS_TEST_LINK_CMAKE}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/regressions.cmake")
 endif()
