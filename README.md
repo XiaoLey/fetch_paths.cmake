@@ -7,8 +7,8 @@
 `fetch_paths.cmake` is a lightweight CMake utility for collecting file or directory paths.
 It supports recursive searches, regex filtering, and configurable relative paths.
 
-**Searches run during CMake configuration.** After adding or removing files or directories, rerun CMake to refresh the results;
-building alone does not discover these changes.
+**By default, searches run during CMake configuration.** After adding or removing files or directories, rerun CMake to refresh the results.
+Build-time checks are available under [optional settings](#optional-checks-and-build-integration).
 
 ## Quick Start
 
@@ -196,6 +196,46 @@ fetch_paths(sources DISABLE_RECURSION
 sources = src/main.cpp
 ```
 
+## Optional checks and build integration
+
+The settings below are ordinary CMake variables. Set them in the calling scope before `fetch_paths()`.
+They are off or empty by default, so existing calls keep their search scope and refresh behavior.
+They add no reserved argument names to the function.
+
+```cmake
+set(FETCH_PATHS_STRICT ON)
+set(FETCH_PATHS_EXCLUDE_BINARY_DIR ON)
+set(FETCH_PATHS_SKIP_DIRECTORIES tests vendor)
+if(NOT CMAKE_VERSION VERSION_LESS "3.12")
+    set(FETCH_PATHS_CONFIGURE_DEPENDS ON)
+endif()
+fetch_paths(sources WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src")
+```
+
+| Setting | Effect |
+| :--- | :--- |
+| `FETCH_PATHS_STRICT` | Reject an explicitly empty, nonexistent, non-directory or symlink working directory. An omitted working directory still uses the current source directory. Treat module warnings as configuration errors. |
+| `FETCH_PATHS_EXCLUDE_BINARY_DIR` | Skip the top-level and current CMake build directories when below the search root. When the build and search roots coincide, skip their `CMakeFiles` subtree. |
+| `FETCH_PATHS_SKIP_DIRECTORIES` | Do not enter or return these literal subdirectories. Paths are absolute or relative to `WORKING_DIRECTORY`. Skipped entries never reach the regex filters or `EXCLUDE_LIST_VAR`. |
+| `FETCH_PATHS_CONFIGURE_DEPENDS` | Request build-time glob checks in CMake 3.12+ project mode. Enabling it with an older CMake or in script mode is an error. |
+| `FETCH_PATHS_INCLUDE_BASE_DIRECTORY` | In directory mode return `.` when a discovered directory is the output base itself. By default the empty relative path is omitted. |
+
+In this example, `tests` refers to `src/tests`. Use directory skipping to avoid scanning large trees.
+To inspect excluded paths, use `EXCLUDE_FILTER_LIST` instead. An output containing CMake compiler identification
+sources produces a warning, so projects that intentionally use generated code can still control their own lists.
+
+Build-time checks add work on each build and depend on generator support.
+See [CMake's GLOB documentation](https://cmake.org/cmake/help/latest/command/file.html#filesystem).
+With Visual Studio, building the solution lets MSBuild pick up refreshed project files.
+When building a single target directly, configure first so MSBuild opens the updated project.
+For example, run these commands from an existing `build` directory under the project root.
+This sequence also works with CMake 3.10.
+
+```sh
+cmake ..
+cmake --build . --config Release --target my_app
+```
+
 ## Behavior and Limitations
 
 - Regexes match paths in their returned form, not just filenames.
@@ -204,18 +244,23 @@ sources = src/main.cpp
   `APPEND` does not re-filter or reorder existing entries.
 - When `EXCLUDE_LIST_VAR` is specified, its value is replaced on each call, including in `APPEND` mode.
   Secondary exclusion filters group and retain paths in the same way as output filters, without changing the main output.
-- Directory symlinks are returned only in `DIRECTORY` mode and are not searched recursively.
-  File symlinks remain eligible in file mode.
+- Directory links found during a scan are returned only in `DIRECTORY` mode and are not traversed.
+  Explicitly selecting a directory link as the search root follows it unless strict mode is enabled.
+  Valid file symlinks remain eligible. Broken file links produce a warning and are skipped.
+  On Windows with CMake 3.10–3.12, the module uses the same CMake executable to check that a file link can be opened.
 - Explicit empty path arguments and empty regex lists use their defaults. Empty entries in an otherwise nonempty regex list are ignored.
   Passing `EXCLUDE_LIST_VAR ""` disables exclusion output.
 - A nonexistent working directory returns an empty list.
-  Unknown arguments and keywords with no value at all are errors; this is different from explicitly passing an empty string.
+  Unknown arguments outside a multi-value list and keywords with no value at all are errors.
+  Inside a regex list, a word can be a valid pattern. Likely keyword typos such as `EXCLUDE_FILTER_LSIT`
+  produce a warning and keep their regex meaning by default. Use `(EXCLUDE_FILTER_LSIT)` for an intentional match.
 - Output and exclusion variable names must differ.
   Names starting with `_fetch_paths_`, plus `ARGC`, `ARGN`, `ARGV`, and `ARGV` followed by one or more digits, are reserved.
 - Escape regex backslashes in quoted CMake strings, for example `"\\.cpp$"`, or use bracket arguments such as `[=[\.cpp$]=]`.
-  A semicolon inside a single regex argument is preserved.
+  A semicolon or a literal bracket inside a single regex argument is preserved.
 - Result paths containing semicolons or unbalanced square brackets cannot be represented reliably in CMake lists
-  and are not supported.
+  and are not supported. The module warns and skips unrepresentable entries and missing path fragments.
+- Loading the module leaves host cache entries untouched. The module tracks includes only for the current configure run.
 
 ## Running Tests
 
@@ -229,5 +274,6 @@ cmake --build . --config Debug
 ctest -C Debug --output-on-failure
 ```
 
-The original assertions also run during configuration. CTest runs those assertions and the boundary regression suite.
+The original assertions also run during configuration. CTest runs those assertions, boundary cases and a configure/build cycle with source additions and removals.
+CI exercises the system CMake on Windows, Linux and macOS, plus CMake 3.10.3 on Windows and Linux.
 Symlink checks are skipped with a reason if the environment cannot create symlinks.
